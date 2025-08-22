@@ -1,0 +1,579 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>MAYA MEDICAL — Invoice Generator</title>
+
+<script src="https://cdn.tailwindcss.com"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+<style>
+  :root { --ink:#0f172a; --muted:#475569; --brand:#2563eb; --paper:#ffffff; }
+  body { font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, "Helvetica Neue", Arial; background:#f1f5f9; color:var(--ink); }
+
+  .card { background:var(--paper); border-radius:18px; box-shadow:0 10px 30px rgba(2,6,23,.06); }
+  .label { color:#334155; font-weight:600; font-size:.9rem; }
+  .control { border:1px solid #e2e8f0; border-radius:12px; padding:.65rem .9rem; outline:none; width:100%; background:white; }
+  .control:focus{ border-color:#93c5fd; box-shadow:0 0 0 4px rgba(59,130,246,.15); }
+  .btn { border-radius:999px; padding:.8rem 1.1rem; font-weight:700; }
+  .btn-primary { background:var(--brand); color:white; }
+  .btn-primary:hover { filter:brightness(.95); }
+  .btn-soft { background:#e2e8f0; color:#0f172a; }
+  .btn-soft:hover { filter:brightness(.96); }
+  .btn-danger { background:#ef4444; color:#fff; }
+
+  .autocomplete-list { position:absolute; background:#fff; border:1px solid #e2e8f0; border-radius:8px; margin-top:6px; z-index:50; max-height:200px; overflow-y:auto; width:calc(100% - 4px); box-shadow:0 6px 18px rgba(2,6,23,.08); }
+  .autocomplete-item { padding:8px 10px; cursor:pointer; font-size:0.95rem; }
+  .autocomplete-item:hover, .autocomplete-item.active { background:#e0f2fe; }
+
+  .sheet { width:794px; margin:0 auto; background:#fff; padding:28px 28px 40px; border-radius:14px; box-shadow:0 12px 32px rgba(2,6,23,.08); }
+  .rule { height:1px; background:#e2e8f0; }
+  .inv-table { width:100%; border-collapse:collapse; }
+  .inv-table th, .inv-table td { border:1px solid #cbd5e1; padding:.5rem .5rem; font-size:.9rem; }
+  .inv-table th { background:#f1f5f9; letter-spacing:.02em; color:#0f172a; }
+  .inv-table thead { display: table-header-group; } /* repeat header on page break */
+  .mono { font-variant-numeric: tabular-nums; }
+
+  @media print {
+    @page { size: A4; margin: 12mm; }
+    html, body { background:#fff; }
+    body * { visibility: hidden !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .print-area, .print-area * { visibility: visible !important; }
+    .print-area { position: absolute; left: 0; top: 0; width: 100%; margin: 0 !important; padding: 0 !important; }
+    .sheet { width: auto; box-shadow:none; border-radius:0; }
+    .no-print { display: none !important; }
+  }
+
+  /* ensure .hidden works if Tailwind isn't loaded for some reason */
+  .hidden { display: none !important; }
+</style>
+</head>
+<body class="pb-24">
+
+<header class="sticky top-0 z-30 bg-white/80 backdrop-blur border-b border-slate-200 no-print">
+  <div class="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
+    <div class="flex items-center gap-3">
+      <div class="w-9 h-9 rounded-xl bg-blue-600 grid place-content-center text-white font-extrabold">MM</div>
+      <div>
+        <div class="text-lg font-extrabold tracking-wide">MAYA MEDICAL STORE</div>
+        <div class="text-xs text-slate-500 -mt-0.5">Bazar Chowk, Chapegadi</div>
+      </div>
+    </div>
+
+    <div class="flex gap-3 items-center">
+      <a href="tel:+919673231867" class="text-sm font-semibold text-blue-700 hover:underline">📞 9673231867</a>
+      <!-- open modal button -->
+      <button id="openMedicinesModal" class="btn btn-primary text-sm">💊 Add Medicines</button>
+    </div>
+  </div>
+</header>
+
+<!-- ===== MEDICINES MODAL (INSIDE BODY) ===== -->
+<div id="medicinesModal" class="fixed inset-0 bg-black bg-opacity-50 hidden flex items-center justify-center z-50 no-print">
+  <div class="bg-white rounded-xl p-6 w-96 shadow-lg">
+    <h2 class="text-xl font-bold mb-4">Manage Medicines</h2>
+
+    <div id="medicineForm" class="space-y-2">
+      <input id="medName" type="text" placeholder="Medicine Name" class="control">
+      <input id="medMfg" type="text" placeholder="Manufacturer (MFG)" class="control">
+      <input id="medPkg" type="text" placeholder="Package (e.g., 10 Tab)" class="control">
+      <input id="medBatch" type="text" placeholder="Batch No" class="control">
+      <input id="medExpiry" type="month" placeholder="Expiry" class="control">
+      <input id="medMrp" type="number" step="0.01" placeholder="MRP" class="control">
+      <input id="medRate" type="number" step="0.01" placeholder="Rate" class="control">
+      <input id="medQty" type="number" step="1" placeholder="Qty (optional)" class="control">
+      <button id="saveMed" class="btn btn-primary w-full">Save Medicine</button>
+
+      <input id="searchMed" type="text" placeholder="Search Medicine..." class="control mt-2">
+      <ul id="medResults" class="border rounded bg-white max-h-40 overflow-y-auto hidden mt-1"></ul>
+
+      <button id="closeMedicinesModal" class="btn btn-danger w-full mt-3">Close</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============== (Your invoice markup continues unchanged) ============== -->
+<main class="max-w-6xl mx-auto px-4 mt-6 grid grid-cols-1 gap-8">
+  <!-- Data Entry Form -->
+  <section class="card p-6 lg:p-7 no-print">
+    <h2 class="text-2xl font-extrabold tracking-tight mb-1">Create Invoice</h2>
+    <p class="text-slate-600 mb-6">Fill patient and medicine details. Click <span class="font-semibold">Generate</span> to preview, then <span class="font-semibold">Print</span>.</p>
+
+    <div class="grid sm:grid-cols-2 gap-4">
+      <div>
+        <label class="label" for="invoiceNo">Invoice No.</label>
+        <input id="invoiceNo" class="control mono" readonly />
+      </div>
+      <div>
+        <label class="label" for="date">Date</label>
+        <input id="date" type="date" class="control" />
+      </div>
+      <div class="sm:col-span-2">
+        <label class="label" for="patientName">Patient Name</label>
+        <input id="patientName" class="control" placeholder="Full name" />
+      </div>
+      <div class="sm:col-span-2">
+        <label class="label" for="address">Address</label>
+        <input id="address" class="control" placeholder="Street, Area, City" />
+      </div>
+      <div>
+        <label class="label" for="phone">Phone</label>
+        <input id="phone" class="control mono" placeholder="10-digit phone" />
+      </div>
+      <div>
+        <label class="label" for="referBy">Refer By (Doctor)</label>
+        <input id="referBy" class="control" placeholder="Doctor / Refer By" />
+      </div>
+    </div>
+
+    <!-- Items Table -->
+    <div class="mt-8">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="font-bold text-lg">Medicines</h3>
+        <div class="flex gap-2">
+          <button id="addRow" class="btn btn-soft">➕ Add Row</button>
+          <button id="clearRows" class="btn btn-danger">🗑 Clear All</button>
+        </div>
+      </div>
+
+      <div class="overflow-auto rounded-xl border border-slate-200">
+        <table class="w-full text-sm" id="editTable">
+          <thead class="bg-slate-50 text-slate-700">
+            <tr>
+              <th class="p-3 text-center w-14">Sr</th>
+              <th class="p-3 min-w-[220px] text-left">Product Name</th>
+              <th class="p-3 w-24">MFG</th>
+              <th class="p-3 w-24">PKG</th>
+              <th class="p-3 w-28">Batch No</th>
+              <th class="p-3 w-28">Expiry</th>
+              <th class="p-3 w-24 text-right">MRP</th>
+              <th class="p-3 w-24 text-right">Rate</th>
+              <th class="p-3 w-20 text-right">Qty</th>
+              <th class="p-3 w-28 text-right">Amount</th>
+              <th class="p-3 w-12"></th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+
+      <!-- Totals and Generate/Print buttons (unchanged) -->
+      <div class="grid sm:grid-cols-2 gap-6 mt-6">
+        <div class="text-sm text-slate-600">
+          <p class="font-semibold text-slate-700 mb-2">Quick Tips</p>
+          <ul class="list-disc list-inside space-y-1">
+            <li>Tab/Enter to move between cells.</li>
+            <li>Search product to auto-fill fields.</li>
+            <li>Rate × Qty auto-calculates Amount.</li>
+            <li>Use Discount % for patient concessions.</li>
+          </ul>
+        </div>
+        <div class="ml-auto w-full sm:w-[340px]">
+          <div class="flex justify-between py-1">
+            <div class="font-semibold">Total Amount</div>
+            <div class="mono" id="totalAmount">0.00</div>
+          </div>
+          <div class="flex justify-between items-center py-1">
+            <label class="font-semibold" for="discountPct">Discount %</label>
+            <input id="discountPct" type="number" class="control mono w-24 text-right" min="0" max="100" value="0" />
+          </div>
+          <div class="flex justify-between py-1">
+            <div class="font-semibold">Discount Amt</div>
+            <div class="mono" id="discountAmount">0.00</div>
+          </div>
+          <div class="flex justify-between py-1">
+            <div class="font-semibold">Gross Amount</div>
+            <div class="mono" id="grossAmount">0.00</div>
+          </div>
+          <div class="flex justify-between py-1 text-lg">
+            <div class="font-extrabold">Net Amount</div>
+            <div class="mono font-extrabold text-blue-700" id="netAmount">0.00</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap gap-3 mt-7">
+        <button id="generate" class="btn btn-primary">✅ Generate Invoice</button>
+        <button id="printBtn" class="btn btn-soft" disabled>🖨 Print Invoice</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Preview / Print area unchanged (omitted here for brevity but you can paste your original preview HTML) -->
+  <section class="print-area">
+    <div id="invoiceSheet" class="sheet card">
+      <!-- ... keep your invoice print preview HTML here (unchanged) ... -->
+      <div class="text-center">
+        <div class="text-3xl font-extrabold tracking-wide">MAYA MEDICAL STORE</div>
+        <div class="text-sm text-slate-600">Bazar Chowk, Chapegadi</div>
+        <div class="text-xs text-slate-500 mt-1">DL No: 20-MH-NAG-452880, 21-MH-NAG-452881 • Food lic: 21522226700036</div>
+      </div>
+      <!-- Keep the rest of your preview markup exactly as before -->
+    </div>
+
+    <div class="mt-4 text-center no-print">
+      <button id="printBtnBottom" class="btn btn-primary" disabled>🖨 Print Invoice</button>
+    </div>
+  </section>
+</main>
+
+<!-- ================= SCRIPT: invoice, autocomplete, medicines handlers ================= -->
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  /* ======= UTILS ======= */
+  const rs = n => Number(n || 0);
+  const money = n => rs(n).toFixed(2);
+  function todaysISO(){ const d=new Date(); d.setMinutes(d.getMinutes()-d.getTimezoneOffset()); return d.toISOString().split('T')[0]; }
+  function nextInvoiceNo(){
+    const d = new Date();
+    const y = String(d.getFullYear()).slice(-2);
+    const m = String(d.getMonth()+1).padStart(2,'0');
+    const day = String(d.getDate()).padStart(2,'0');
+    const key = `inv_${y}${m}${day}`;
+    const last = parseInt(localStorage.getItem(key) || "0",10) + 1;
+    localStorage.setItem(key, String(last));
+    return `M${y}${m}${day}-${String(last).padStart(3,'0')}`;
+  }
+
+  /* ======= MEDICINES STORAGE ======= */
+  function getMedicinesList(){ return JSON.parse(localStorage.getItem("medicines")) || []; }
+
+  /* ======= ELEMENTS ======= */
+  const rowsBody = document.getElementById('rows');
+  const discountPctEl = document.getElementById('discountPct');
+  const printBtn = document.getElementById('printBtn');
+  const printBtnBottom = document.getElementById('printBtnBottom');
+  const generateBtn = document.getElementById('generate');
+
+  /* ======= AUTOCOMPLETE (uses saved medicines) ======= */
+  function createAutocompleteList(container, matches, inputEl, row){
+    const old = container.querySelector('.autocomplete-list');
+    if(old) old.remove();
+    if(matches.length === 0) return;
+    const box = document.createElement('div');
+    box.className = 'autocomplete-list';
+    matches.forEach(med=>{
+      const item = document.createElement('div');
+      item.className = 'autocomplete-item';
+      item.innerHTML = `<div class="font-medium">${med.name}</div><div class="text-xs text-slate-500">${med.mfg||''} • ${med.pkg||''} • ₹${money(med.rate||0)}</div>`;
+      item.addEventListener('click', ()=>{
+        // fill fields into invoice row
+        inputEl.value = med.name;
+        const inputs = row.querySelectorAll('input');
+        // product(0), mfg(1), pkg(2), batch(3), expiry(4), mrp(5), rate(6), qty(7)
+        if(inputs[1]) inputs[1].value = med.mfg || '';
+        if(inputs[2]) inputs[2].value = med.pkg || '';
+        if(inputs[3]) inputs[3].value = med.batch || '';
+        if(inputs[4]) inputs[4].value = med.expiry || '';
+        if(inputs[5]) inputs[5].value = med.mrp || 0;
+        if(inputs[6]) inputs[6].value = med.rate || 0;
+        if(inputs[7]) inputs[7].value = med.qty || 1;
+        box.remove();
+        calcRow(row);
+      });
+      box.appendChild(item);
+    });
+    container.appendChild(box);
+  }
+
+  function setupAutocomplete(inputEl, row){
+    const parent = inputEl.parentElement;
+    inputEl.addEventListener('input', () => {
+      const q = inputEl.value.trim().toLowerCase();
+      if(!q){ const old = parent.querySelector('.autocomplete-list'); if(old) old.remove(); return; }
+      const matches = getMedicinesList().filter(m => m.name.toLowerCase().includes(q));
+      createAutocompleteList(parent, matches, inputEl, row);
+    });
+
+    inputEl.addEventListener('keydown', (ev) => {
+      const list = parent.querySelector('.autocomplete-list');
+      if(!list) return;
+      const items = Array.from(list.querySelectorAll('.autocomplete-item'));
+      const active = list.querySelector('.autocomplete-item.active');
+      let idx = items.indexOf(active);
+      if(ev.key === 'ArrowDown'){ ev.preventDefault(); idx = Math.min(items.length-1, idx+1); items.forEach(i=>i.classList.remove('active')); items[idx].classList.add('active'); items[idx].scrollIntoView({block:'nearest'}); }
+      else if(ev.key === 'ArrowUp'){ ev.preventDefault(); idx = Math.max(0, idx-1); items.forEach(i=>i.classList.remove('active')); items[idx].classList.add('active'); items[idx].scrollIntoView({block:'nearest'}); }
+      else if(ev.key === 'Enter'){ ev.preventDefault(); if(items[idx]) items[idx].click(); }
+      else if(ev.key === 'Escape'){ list.remove(); }
+    });
+
+    document.addEventListener('click', function docClick(e){
+      if(!parent.contains(e.target)){
+        const old = parent.querySelector('.autocomplete-list');
+        if(old) old.remove();
+      }
+    });
+  }
+
+  /* ======= ROWS & CALCS (unchanged behavior) ======= */
+  function addRow() {
+    const idx = rowsBody.children.length + 1;
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td class="text-center font-semibold">${idx}</td>
+      <td class="relative"><input class="control" placeholder="Search Product"></td>
+      <td><input class="control" placeholder="MFG"></td>
+      <td><input class="control mono" placeholder="PKG"></td>
+      <td><input class="control mono" placeholder="Batch No"></td>
+      <td><input type="month" class="control" placeholder="YYYY-MM"></td>
+      <td><input type="number" step="0.01" class="control text-right mono" value="0"></td>
+      <td><input type="number" step="0.01" class="control text-right mono" value="0"></td>
+      <td><input type="number" step="1" min="0" class="control text-right mono" value="1"></td>
+      <td class="text-right mono font-semibold">0.00</td>
+      <td class="text-center"><button class="btn btn-danger px-3 py-2">✕</button></td>
+    `;
+    rowsBody.appendChild(tr);
+    renumber();
+
+    const productInput = tr.children[1].querySelector('input');
+    setupAutocomplete(productInput, tr);
+
+    tr.addEventListener('input', () => calcRow(tr));
+    tr.querySelector('button').addEventListener('click', () => {
+      tr.remove();
+      renumber();
+      calcTotals();
+    });
+  }
+
+  function renumber(){ [...rowsBody.children].forEach((tr,i)=> tr.firstElementChild.textContent = i+1); }
+
+  function calcRow(tr){
+    const inputs = tr.querySelectorAll('input');
+    const rate = rs(inputs[6].value);
+    const qty = Math.max(0, parseInt(inputs[7].value || '0', 10));
+    const amount = rate * qty;
+    tr.children[9].textContent = money(amount);
+    calcTotals();
+  }
+
+  function calcTotals(){
+    let total = 0;
+    [...rowsBody.children].forEach(tr => total += rs(tr.children[9].textContent));
+    const discPct = Math.max(0, Math.min(100, rs(discountPctEl.value)));
+    discountPctEl.value = discPct;
+    const discAmt = total * discPct / 100;
+    const gross = total - discAmt;
+    const net = gross;
+    document.getElementById('totalAmount').textContent   = money(total);
+    document.getElementById('discountAmount').textContent= money(discAmt);
+    document.getElementById('grossAmount').textContent   = money(gross);
+    document.getElementById('netAmount').textContent     = money(net);
+  }
+
+/* ======= GENERATE & PRINT ======= */
+generateBtn.addEventListener('click', () => {
+  const invoiceNo = document.getElementById('invoiceNo').value;
+  const date = document.getElementById('date').value;
+  const patientName = document.getElementById('patientName').value;
+  const address = document.getElementById('address').value;
+  const phone = document.getElementById('phone').value;
+  const referBy = document.getElementById('referBy').value;
+
+  // collect medicine rows
+  const items = [];
+  [...rowsBody.children].forEach(tr => {
+    const inputs = tr.querySelectorAll('input');
+    if (!inputs[0].value.trim()) return; // skip empty
+    items.push({
+      name: inputs[0].value,
+      mfg: inputs[1].value,
+      pkg: inputs[2].value,
+      batch: inputs[3].value,
+      expiry: inputs[4].value,
+      mrp: money(inputs[5].value),
+      rate: money(inputs[6].value),
+      qty: inputs[7].value,
+      amount: tr.children[9].textContent
+    });
+  });
+
+  
+  // fill preview area (your invoiceSheet)
+  const sheet = document.getElementById('invoiceSheet');
+sheet.innerHTML = `
+  <!-- HEADER -->
+  <div class="flex items-center justify-between pb-4 border-b border-slate-300 mb-4">
+    <!-- Logo -->
+    <div class="w-12 h-12 rounded-xl bg-blue-600 grid place-content-center text-white font-extrabold text-lg">MM</div>
+    <!-- Store Info -->
+    <div class="flex-1 text-center">
+      <div class="text-2xl font-extrabold tracking-wide">MAYA MEDICAL STORE</div>
+      <div class="text-sm text-slate-600">Bazar Chowk, Chapegadi</div>
+      <div class="text-xs text-slate-500 mt-1">
+        DL No: 20-MH-NAG-452880, 21-MH-NAG-452881 • Food lic: 21522226700036
+      </div>
+    </div>
+    <div class="w-12"></div> <!-- Spacer -->
+  </div>
+
+  <!-- INVOICE & PATIENT INFO -->
+  <div class="grid grid-cols-2 gap-6 bg-slate-50 border border-slate-200 p-4 rounded-md text-sm mb-6">
+    <div class="space-y-1">
+      <div><span class="font-semibold">Invoice No.:</span> ${invoiceNo}</div>
+      <div><span class="font-semibold">Patient Name:</span> ${patientName}</div>
+      <div><span class="font-semibold">Address:</span> ${address}</div>
+    </div>
+    <div class="space-y-1">
+      <div><span class="font-semibold">Date:</span> ${date}</div>
+      <div><span class="font-semibold">Phone:</span> ${phone}</div>
+      <div><span class="font-semibold">Refer By:</span> ${referBy}</div>
+    </div>
+  </div>
+
+  <!-- MEDICINES TABLE -->
+  <table class="inv-table mb-6 text-sm">
+    <thead class="bg-slate-100 text-slate-800">
+      <tr>
+        <th>Sr. No</th>
+        <th>Product Name</th>
+        <th>MFG</th>
+        <th>PKG</th>
+        <th>Batch No</th>
+        <th>Expiry</th>
+        <th class="text-right">MRP</th>
+        <th class="text-right">Rate</th>
+        <th class="text-right">Qty</th>
+        <th class="text-right">Amount</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${items.map((it,i)=>`
+        <tr class="${i%2===0 ? 'bg-white' : 'bg-slate-50'}">
+          <td class="text-center">${i+1}</td>
+          <td>${it.name}</td>
+          <td>${it.mfg}</td>
+          <td>${it.pkg}</td>
+          <td>${it.batch}</td>
+          <td>${it.expiry}</td>
+          <td class="text-right">₹${it.mrp}</td>
+          <td class="text-right">₹${it.rate}</td>
+          <td class="text-right">${it.qty}</td>
+          <td class="text-right font-semibold">₹${it.amount}</td>
+        </tr>`).join('')}
+    </tbody>
+  </table>
+
+  <!-- NOTES -->
+  <div class="bg-slate-50 border border-slate-200 p-3 rounded-md text-xs italic mb-6">
+    <p class="font-semibold not-italic mb-1">Note:</p>
+    <ul class="list-disc list-inside space-y-0.5">
+      <li>All medicines sold are checked and verified before billing.</li>
+      <li>Medicines once sold will not be taken back or exchanged.</li>
+      <li>Please consult your doctor before using any prescription medicine.</li>
+    </ul>
+  </div>
+
+  <!-- TOTALS -->
+  <div class="flex justify-end mt-2">
+    <div class="w-72 bg-slate-50 border border-slate-200 rounded-md p-4 text-sm space-y-1 shadow-sm">
+      <div class="flex justify-between"><span>Total Amount</span> <span>₹${document.getElementById('totalAmount').textContent}</span></div>
+      <div class="flex justify-between"><span>Discount %</span> <span>${document.getElementById('discountPct').value}%</span></div>
+      <div class="flex justify-between"><span>Discount Amt</span> <span>₹${document.getElementById('discountAmount').textContent}</span></div>
+      <div class="flex justify-between"><span>Gross Amount</span> <span>₹${document.getElementById('grossAmount').textContent}</span></div>
+      <div class="flex justify-between text-lg font-bold text-blue-700 border-t border-slate-300 pt-1">
+        <span>Net Amount</span> <span>₹${document.getElementById('netAmount').textContent}</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- FOOTER -->
+  <div class="mt-10 text-center text-xs text-slate-600 italic">
+    Thank you for choosing <strong>MAYA MEDICAL STORE</strong> — “Your Health, Our Priority!”
+    <div class="mt-10 text-right font-semibold not-italic">Authorised Signature</div>
+  </div>
+`;
+
+
+  printBtn.disabled = false;
+  printBtnBottom.disabled = false;
+});
+
+function doPrint(){ window.print(); }
+printBtn.addEventListener('click', doPrint);
+printBtnBottom.addEventListener('click', doPrint);
+
+
+  function doPrint(){ window.print(); }
+  printBtn.addEventListener('click', doPrint);
+  printBtnBottom.addEventListener('click', doPrint);
+
+  /* ======= INIT (attach UI events) ======= */
+  document.getElementById('addRow').addEventListener('click', addRow);
+  document.getElementById('clearRows').addEventListener('click', () => { rowsBody.innerHTML=''; addRow(); calcTotals(); });
+  rowsBody.addEventListener('input', calcTotals);
+  discountPctEl.addEventListener('input', calcTotals);
+
+  document.getElementById('date').value = todaysISO();
+  document.getElementById('invoiceNo').value = nextInvoiceNo();
+  addRow();
+  calcTotals();
+
+  /* ======= MEDICINES MODAL HANDLERS ======= */
+  const medModal = document.getElementById("medicinesModal");
+  const openMedBtn = document.getElementById("openMedicinesModal");
+  const closeMedBtn = document.getElementById("closeMedicinesModal");
+  const saveMedBtn = document.getElementById("saveMed");
+  const searchMedInput = document.getElementById("searchMed");
+  const medResults = document.getElementById("medResults");
+
+  if(!openMedBtn) console.error('openMedicinesModal button not found');
+  openMedBtn.addEventListener('click', () => medModal.classList.remove('hidden'));
+  closeMedBtn.addEventListener('click', () => medModal.classList.add('hidden'));
+
+  // close when clicking overlay
+  medModal.addEventListener('click', (e) => { if(e.target === medModal) medModal.classList.add('hidden'); });
+
+  saveMedBtn.addEventListener('click', () => {
+    const med = {
+      name: document.getElementById("medName").value.trim(),
+      mfg: document.getElementById("medMfg").value.trim(),
+      pkg: document.getElementById("medPkg").value.trim(),
+      batch: document.getElementById("medBatch").value.trim(),
+      expiry: document.getElementById("medExpiry").value,
+      mrp: rs(document.getElementById("medMrp").value),
+      rate: rs(document.getElementById("medRate").value),
+      qty: rs(document.getElementById("medQty").value) || 1
+    };
+    if(!med.name){ alert('Please enter medicine name'); return; }
+    const meds = getMedicinesList();
+    meds.push(med);
+    localStorage.setItem('medicines', JSON.stringify(meds));
+    alert('Medicine saved to localStorage');
+    // reset form
+    ["medName","medMfg","medPkg","medBatch","medExpiry","medMrp","medRate","medQty"].forEach(id => document.getElementById(id).value='');
+  });
+
+  // Search inside modal (quick pick to prefill modal fields)
+  searchMedInput.addEventListener('input', () => {
+    const q = searchMedInput.value.trim().toLowerCase();
+    medResults.innerHTML = '';
+    if(!q){ medResults.classList.add('hidden'); return; }
+    const filtered = getMedicinesList().filter(m => m.name.toLowerCase().includes(q));
+    if(filtered.length === 0){ medResults.classList.add('hidden'); return; }
+    filtered.forEach(m => {
+      const li = document.createElement('li');
+      li.className = 'px-3 py-1 hover:bg-gray-200 cursor-pointer';
+      li.textContent = `${m.name} • ${m.mfg} • ${m.pkg} • ₹${money(m.rate||0)}`;
+      li.addEventListener('click', () => {
+        document.getElementById('medName').value = m.name;
+        document.getElementById('medMfg').value = m.mfg;
+        document.getElementById('medPkg').value = m.pkg;
+        document.getElementById('medBatch').value = m.batch;
+        document.getElementById('medExpiry').value = m.expiry || '';
+        document.getElementById('medMrp').value = m.mrp || '';
+        document.getElementById('medRate').value = m.rate || '';
+        document.getElementById('medQty').value = m.qty || '';
+        medResults.classList.add('hidden');
+        searchMedInput.value = '';
+      });
+      medResults.appendChild(li);
+    });
+    medResults.classList.remove('hidden');
+  });
+
+}); // end DOMContentLoaded
+</script>
+</body>
+</html>
